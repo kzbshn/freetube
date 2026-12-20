@@ -10,11 +10,21 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          if [ -d "/Applications/Xcode_26.2.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_26.2.app
+          fi
+          xcodebuild -version
+          xcodebuild -project FreeTube/FreeTube.xcodeproj -list
 
       - name: Build FreeTube (unsigned)
         run: |
@@ -23,17 +33,27 @@ jobs:
             -scheme FreeTube \
             -configuration Release \
             -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
             build
 
       - name: Package IPA
         run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/FreeTube.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "FreeTube.app not found at $APP_PATH"
+            find build/Build/Products -maxdepth 3
+            exit 1
+          fi
+          rm -rf Payload FreeTube.ipa
           mkdir -p Payload
-          cp -r build/Build/Products/Release-iphoneos/FreeTube.app Payload/
-          zip -r FreeTube.ipa Payload
+          cp -r "$APP_PATH" Payload/
+          zip -qry FreeTube.ipa Payload
+          ls -lh FreeTube.ipa
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
@@ -45,5 +65,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete latest --yes || true
-          gh release create latest FreeTube.ipa --title "FreeTube Unsigned IPA" --notes "Automated unsigned IPA build"
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest FreeTube.ipa --title "FreeTube Unsigned IPA" --notes "Automated unsigned IPA build from ${GITHUB_SHA::7}"
