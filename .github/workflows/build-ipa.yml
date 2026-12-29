@@ -26,7 +26,7 @@ jobs:
           xcodebuild -version
           xcodebuild -project FreeTube/FreeTube.xcodeproj -list
 
-      - name: Build FreeTube (unsigned)
+      - name: Archive FreeTube (clean Release unsigned)
         run: |
           xcodebuild \
             -project FreeTube/FreeTube.xcodeproj \
@@ -34,25 +34,40 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
-            -derivedDataPath build \
+            -derivedDataPath build/DerivedData \
+            -archivePath build/FreeTube.xcarchive \
+            ENABLE_DEBUG_DYLIB=NO \
+            ENABLE_PREVIEWS=NO \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
-            build
+            archive
 
-      - name: Package IPA
+      - name: Verify and Package IPA
         run: |
-          APP_PATH="build/Build/Products/Release-iphoneos/FreeTube.app"
+          APP_PATH="build/FreeTube.xcarchive/Products/Applications/FreeTube.app"
           if [ ! -d "$APP_PATH" ]; then
             echo "FreeTube.app not found at $APP_PATH"
-            find build/Build/Products -maxdepth 3
+            find build -maxdepth 4
             exit 1
           fi
+
+          if [ -e "$APP_PATH/FreeTube.debug.dylib" ] || [ -e "$APP_PATH/__preview.dylib" ]; then
+            echo "ERROR: Debug/preview dylibs still present in Release app bundle!"
+            ls -la "$APP_PATH"
+            exit 1
+          fi
+
+          file "$APP_PATH/FreeTube"
+          otool -L "$APP_PATH/FreeTube" | head -n 30
+          ls -lh "$APP_PATH/FreeTube"
+
           rm -rf Payload FreeTube.ipa
           mkdir -p Payload
-          cp -r "$APP_PATH" Payload/
+          ditto "$APP_PATH" Payload/FreeTube.app
           zip -qry FreeTube.ipa Payload
+          unzip -t FreeTube.ipa > /dev/null
           ls -lh FreeTube.ipa
 
       - name: Upload IPA Artifact
@@ -66,4 +81,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest FreeTube.ipa --title "FreeTube Unsigned IPA" --notes "Automated unsigned IPA build from ${GITHUB_SHA::7}"
+          gh release create latest FreeTube.ipa --title "FreeTube Unsigned IPA" --notes "Clean Release unsigned IPA build from ${GITHUB_SHA::7} (no debug/preview dylibs)"
